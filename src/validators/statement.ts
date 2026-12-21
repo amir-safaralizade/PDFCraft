@@ -22,14 +22,36 @@ const iban = text
     return BigInt(digits) % 97n === 1n;
   }, 'Invalid IBAN check digits');
 
-const transaction = z.object({
-  date: z.string().regex(/^\d{2}-\d{2}$/, 'Use DD-MM'),
-  name: text,
-  type: text,
-  amount: money,
-  description: z.string(),
-  reference: z.string().optional(),
-});
+const outgoing = new Set([
+  'debit card payment',
+  'sepa direct debit',
+  'ideal payment',
+]);
+const transaction = z
+  .object({
+    date: z.string().regex(/^\d{2}-\d{2}$/, 'Use DD-MM'),
+    name: text,
+    type: text,
+    amount: money,
+    description: z.string(),
+    reference: z.string().optional(),
+  })
+  .superRefine(({ type, amount }, ctx) => {
+    if (!money.safeParse(amount).success) return;
+    const kind = type.toLowerCase().replace(/\s+/g, ' ');
+    if (outgoing.has(kind) && amount > 0)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['amount'],
+        message: 'Use a negative amount for this payment.',
+      });
+    if (kind === 'sepa credit transfer' && amount < 0)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['amount'],
+        message: 'Use a positive amount for a credit transfer.',
+      });
+  });
 
 // The input omits the transaction year. Match any valid occurrence in the period.
 export function withinPeriod(date: string, from: string, to: string) {
