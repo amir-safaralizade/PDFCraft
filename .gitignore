@@ -5,3 +5,4 @@ coverage/
 !.env.example
 *.log
 *.pdf
+!tests/fixtures/workshop.pdf
