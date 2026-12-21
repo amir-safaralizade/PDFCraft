@@ -73,33 +73,65 @@ function resetResults() {
     (id) => (byId(id).textContent = '—'),
   );
   Array.from(rows.children).forEach((row, i) => {
-    row.querySelector('strong').textContent = 'Transaction ' + (i + 1);
+    const [date, name, amount] = row.querySelectorAll('input');
+    row.querySelector('strong').textContent = [
+      i + 1,
+      date.value,
+      name.value || 'New transaction',
+      amount.value ? currency.format(amount.valueAsNumber) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     row.querySelector('output').textContent = '';
     row
-      .querySelector('button')
+      .querySelector('button:not(.toggle)')
       .setAttribute('aria-label', 'Remove transaction ' + (i + 1));
   });
   statusBox.textContent = 'Calculate to update the balances.';
 }
-function addRow(values = {}) {
+function addRow(values = {}, bulk = false) {
   const row = byId('row').content.firstElementChild.cloneNode(true);
   for (const field of row.querySelectorAll('input'))
     field.value = values[field.name] ?? '';
-  row.querySelector('button').onclick = () => {
+  const toggle = row.querySelector('.toggle');
+  const expand = (open) => {
+    toggle.setAttribute('aria-expanded', String(open));
+    row.querySelector('.grid').hidden = !open;
+  };
+  expand(!bulk);
+  toggle.onclick = () =>
+    expand(toggle.getAttribute('aria-expanded') !== 'true');
+  row.addEventListener('invalid', () => expand(true), true);
+  row.querySelector('button:not(.toggle)').onclick = () => {
     row.remove();
     resetResults();
     byId('add').focus();
   };
   rows.append(row);
-  resetResults();
+  if (!bulk) resetResults();
   return row;
 }
 byId('add').onclick = () => addRow().querySelector('input').focus();
-form.oninput = resetResults;
+const control = (name) => form.elements.namedItem(name);
+function syncHeading() {
+  const date = control('period.from').valueAsDate;
+  control('monthHeading').value = date
+    ? new Intl.DateTimeFormat('en-GB', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }).format(date)
+    : '';
+}
+form.oninput = (event) => {
+  if (event.target === control('period.from')) syncHeading();
+  resetResults();
+};
 
 function readStatement() {
   const field = (name) => form.elements.namedItem(name).value;
   return {
+    monthHeading: control('monthHeading').value,
     holder: {
       prefix: field('holder.prefix'),
       firstName: field('holder.firstName'),
@@ -140,6 +172,8 @@ function showErrors(issues) {
       statusBox.textContent = message;
       continue;
     }
+    const toggle = field.closest('article')?.querySelector('.toggle');
+    if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click();
     if (field.hasAttribute('aria-invalid')) continue;
     const hint = document.createElement('small');
     hint.textContent = message;
@@ -191,13 +225,7 @@ form.onsubmit = async (event) => {
     if (event.submitter === byId('generate')) {
       statusBox.className = '';
       statusBox.textContent = 'Generating PDF…';
-      await generatePdf(
-        {
-          ...body,
-          monthHeading: form.elements.namedItem('monthHeading').value,
-        },
-        controller,
-      );
+      await generatePdf(body, controller);
     }
   } catch (error) {
     if (!controller.signal.aborted) statusBox.textContent = error.message;
@@ -205,20 +233,51 @@ form.onsubmit = async (event) => {
     if (pending === controller) busy(false);
   }
 };
-addRow({
-  date: '01-09',
-  name: 'Studio A',
-  type: 'SEPA credit transfer',
-  amount: '320.00',
-  description: 'Design workshop',
-  reference: 'Demo 01',
-});
-addRow({
-  date: '02-09',
-  name: 'Paper shop',
-  type: 'Debit card payment',
-  amount: '-48.75',
-  description: 'Supplies',
-  reference: 'Demo 02',
-});
-form.requestSubmit();
+
+byId('clear').onclick = () => {
+  if (
+    !rows.childElementCount ||
+    !confirm('Remove all transactions from this draft?')
+  )
+    return;
+  rows.replaceChildren();
+  resetResults();
+  byId('add').focus();
+};
+async function restore(initial = false) {
+  if (!initial && !confirm('Replace your edits with the original statement?'))
+    return;
+  pending?.abort();
+  form.inert = true;
+  byId('notice').textContent = 'Loading statement…';
+  try {
+    const response = await fetch('/api/statements/defaults', {
+      cache: 'no-store',
+    });
+    const data = await response.json();
+    if (!response.ok)
+      throw Error(data.error || 'Unable to load original data.');
+    for (const group of ['holder', 'period']) {
+      for (const [key, value] of Object.entries(data[group]))
+        control(group + '.' + key).value = value;
+    }
+    for (const key of ['iban', 'bic', 'statementNo', 'openingBalance'])
+      control(key).value = data[key];
+    control('address').value = data.address.join('\n');
+    syncHeading();
+    rows.replaceChildren();
+    data.transactions.forEach((tx) => addRow(tx, true));
+    byId('notice').textContent = '';
+  } catch (error) {
+    byId('notice').textContent =
+      'Original unavailable. ' +
+      error.message +
+      ' Use Restore original to retry.';
+    if (!initial) return;
+  } finally {
+    form.inert = false;
+  }
+  form.requestSubmit();
+}
+byId('restore').onclick = () => restore();
+restore(true);

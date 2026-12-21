@@ -23,7 +23,7 @@
           <a href="#account">Account</a><a href="#transactions">Transactions</a
           ><a href="#summary">Summary</a>
         </div>
-        <span class="demo">Demo workspace</span>
+        <span class="demo">Fictional data</span>
       </nav>
     </header>
     <main>
@@ -32,6 +32,7 @@
         Edit the sample account and review its balances. Use fictional data
         only.
       </p>
+      <p id="notice" role="status">Loading statement…</p>
       <form action="/api/statements/summary" method="post" autocomplete="off">
         <div>
           <section id="account">
@@ -66,7 +67,7 @@
                   required
               /></label>
               <label class="wide"
-                >Address <span>One line per entry</span
+                >Address <span>One or two lines</span
                 ><textarea name="address" rows="2" required>
 Example Street 1
 Test City</textarea>
@@ -117,7 +118,7 @@ Test City</textarea>
                 <span
                   >Embedded font supports September or November and year digits
                   0, 2, 6.</span
-                ><input name="monthHeading" value="September 2026" required
+                ><input name="monthHeading" value="September 2026" readonly
               /></label>
             </div>
           </section>
@@ -138,7 +139,10 @@ Test City</textarea>
                   <path d="M3 7h17l-4-4M21 17H4l4 4" /></svg
                 >Transactions <span id="count"></span>
               </h2>
-              <button id="add" type="button">+ Add row</button>
+              <div class="tools">
+                <button id="clear" type="button">Clear rows</button
+                ><button id="add" type="button">+ Add row</button>
+              </div>
             </div>
             <p>
               Use positive amounts for deposits and negative amounts for
@@ -233,7 +237,8 @@ Test City</textarea>
           <button type="submit" id="generate" data-url="/api/statements/pdf">
             Generate PDF
           </button>
-          <button type="button" id="original">Preview original</button>
+          <button type="button" id="restore">Restore original</button
+          ><button type="button" id="original">Preview original</button>
           <p id="status" role="status"></p>
         </aside>
       </form>
@@ -249,7 +254,9 @@ Test City</textarea>
     <template id="row">
       <article>
         <div class="line">
-          <strong></strong><output></output
+          <button type="button" class="toggle" aria-expanded="false">
+            <strong></strong></button
+          ><output></output
           ><button type="button">
             <svg
               width="20"
@@ -285,6 +292,7 @@ Test City</textarea>
       <option>Debit card payment</option>
       <option>SEPA direct debit</option>
       <option>iDEAL payment</option>
+      <option>Online Banking</option>
     </datalist>
   </body>
 </html>
