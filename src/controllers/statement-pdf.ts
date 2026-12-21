@@ -19,6 +19,10 @@ export const downloadStatement: RequestHandler = async (req, res) => {
     const pdf = await generateStatement(parsed.data);
     return res.attachment('statement.pdf').send(pdf);
   } catch (error) {
+    if (error instanceof RangeError)
+      return res
+        .status(422)
+        .json({ issues: [{ path: ['transactions'], message: error.message }] });
     const failure = error as NodeJS.ErrnoException;
     if (failure.code === 'ENOENT') {
       if (failure.syscall?.startsWith('spawn'))

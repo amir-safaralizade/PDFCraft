@@ -32,7 +32,7 @@ const transaction = z.object({
 });
 
 // The input omits the transaction year. Match any valid occurrence in the period.
-function withinPeriod(date: string, from: string, to: string) {
+export function withinPeriod(date: string, from: string, to: string) {
   const [day, month] = date.split('-');
   const first = Number(from.slice(0, 4));
   const last = Number(to.slice(0, 4));

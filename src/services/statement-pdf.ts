@@ -1,4 +1,5 @@
-import { statementSchema } from '../validators/statement';
+import { editTable } from './statement-table';
+import { statementSchema, withinPeriod } from '../validators/statement';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -6,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-
 const execute = promisify(execFile);
 const fixtureHash =
   '5ba4f6b6cfcfeaea3cc009c28b4f26fe88a446cd3f10afb8c08e118b1385d2df';
@@ -15,34 +15,65 @@ const line = z
   .trim()
   .min(1)
   .regex(/^[ -~]+$/, 'Use printable ASCII characters');
-export const overrides = z.strictObject({
-  period: statementSchema.shape.period
-    .refine((p) => p.from <= p.to, { message: 'Invalid period', path: ['to'] })
-    .optional(),
-  iban: statementSchema.shape.iban
-    .refine(
-      (v) => /^NL[0-9]{2}[A-Z]{4}[0-9]{10}$/.test(v),
-      'Expected a Dutch IBAN',
-    )
-    .optional(),
-  bic: statementSchema.shape.bic.length(8).optional(),
-  statementNo: z
-    .string()
-    .regex(/^[0-9]{4} \/ [0-9]{2}$/, 'Use YYYY / NN')
-    .optional(),
-  holder: z
-    .strictObject({ prefix: line, firstName: line, lastName: line })
-    .refine(
-      (h) => [h.prefix, h.firstName, h.lastName].join(' ').length <= 24,
-      'Name exceeds template width',
-    )
-    .optional(),
-  address: z.array(line.max(28)).length(2).optional(),
-});
+export const overrides = z
+  .strictObject({
+    _comment: z.string().optional(),
+    _notes: z.unknown().optional(),
+    openingBalance: statementSchema.shape.openingBalance.optional(),
+    transactions: statementSchema.shape.transactions.max(49).optional(),
+    period: statementSchema.shape.period
+      .refine((p) => p.from <= p.to, {
+        message: 'Invalid period',
+        path: ['to'],
+      })
+      .optional(),
+    iban: statementSchema.shape.iban
+      .refine(
+        (v) => /^NL[0-9]{2}[A-Z]{4}[0-9]{10}$/.test(v),
+        'Expected a Dutch IBAN',
+      )
+      .optional(),
+    bic: statementSchema.shape.bic.length(8).optional(),
+    statementNo: z
+      .string()
+      .regex(/^[0-9]{4} \/ [0-9]{2}$/, 'Use YYYY / NN')
+      .optional(),
+    holder: z
+      .strictObject({ prefix: line, firstName: line, lastName: line })
+      .refine(
+        (h) => [h.prefix, h.firstName, h.lastName].join(' ').length <= 24,
+        'Name exceeds template width',
+      )
+      .optional(),
+    address: z.array(line.max(28)).length(2).optional(),
+  })
+  .superRefine(({ transactions, period }, ctx) => {
+    transactions?.forEach((row, index) => {
+      if (
+        !withinPeriod(
+          row.date,
+          period?.from ?? '2026-09-01',
+          period?.to ?? '2026-09-30',
+        )
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['transactions', index, 'date'],
+          message: 'Date outside statement period',
+        });
+      for (const key of ['name', 'type', 'description', 'reference'] as const) {
+        if (/[^ -~]/.test(row[key] ?? ''))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['transactions', index, key],
+            message: 'Use printable ASCII characters',
+          });
+      }
+    });
+  });
 export function statementPath() {
   return resolve(process.env.STATEMENT_PDF || 'templates/source-statement.pdf');
 }
-
 export async function generateStatement(input: z.infer<typeof overrides>) {
   const bytes = await readFile(statementPath());
   if (createHash('sha256').update(bytes).digest('hex') !== fixtureHash)
@@ -74,9 +105,11 @@ export async function generateStatement(input: z.infer<typeof overrides>) {
   const numberChanged = input.statementNo && input.statementNo !== '2026 / 09';
   const margin = 'NORDHAVEN BANK - REKENINGAFSCHRIFT ';
   if (numberChanged) replacements.set('2026 / 09', input.statementNo!);
-  const ids = numberChanged ? [7, 9, 10] : [7];
-  if ([...replacements].every(([a, b]) => a === b)) return bytes;
-
+  const financial =
+    input.transactions !== undefined ||
+    (input.openingBalance !== undefined && input.openingBalance !== 2500);
+  const ids = numberChanged || financial ? [7, 9, 10] : [7];
+  if (!financial && [...replacements].every(([a, b]) => a === b)) return bytes;
   const dir = await mkdtemp(join(tmpdir(), 'pdfidelity-'));
   const run = (...args: string[]) =>
     execute(process.env.QPDF_BIN || 'qpdf', args, {
@@ -90,19 +123,35 @@ export async function generateStatement(input: z.infer<typeof overrides>) {
     await writeFile(source, bytes);
     const { stdout } = await run(
       '--json-output',
-      ...ids.map((id) => '--json-object=' + id),
+      ...(financial ? [...ids, 11, 12] : ids).map(
+        (id) => '--json-object=' + id,
+      ),
       '--decode-level=generalized',
       source,
     );
     const data = JSON.parse(stdout);
-
-    for (const id of ids) {
+    const objects = data.qpdf[1];
+    const pages = ids.map((id) =>
+      Buffer.from(objects['obj:' + id + ' 0 R'].stream.data, 'base64').toString(
+        'latin1',
+      ),
+    );
+    const updated = financial
+      ? editTable(pages, input, [
+          objects['obj:11 0 R'].value,
+          objects['obj:12 0 R'].value,
+        ])
+      : pages;
+    delete objects['obj:11 0 R'];
+    delete objects['obj:12 0 R'];
+    let changed = false;
+    for (const [index, id] of ids.entries()) {
       const fields =
         id === 7 ? new Map(replacements) : new Map<string, string>();
       if (numberChanged)
         fields.set(margin + '2026 / 09', margin + input.statementNo);
       const stream = data.qpdf[1]['obj:' + id + ' 0 R'].stream;
-      const commands = Buffer.from(stream.data, 'base64').toString('latin1');
+      const commands = updated[index];
       // Match only the known literal text operands in the verified fixture.
       const edited = commands.replace(/\(([^()\r\n]*)\) Tj/g, (match, key) => {
         const value = fields.get(key);
@@ -111,8 +160,14 @@ export async function generateStatement(input: z.infer<typeof overrides>) {
         return '(' + value.replace(/[()\\]/g, '\\$&') + ') Tj';
       });
       if (fields.size) throw new Error('Missing fixture fields');
-      stream.data = Buffer.from(edited, 'latin1').toString('base64');
+
+      if (edited === pages[index]) delete objects['obj:' + id + ' 0 R'];
+      else {
+        changed = true;
+        stream.data = Buffer.from(edited, 'latin1').toString('base64');
+      }
     }
+    if (!changed) return bytes;
     await writeFile(patch, JSON.stringify(data));
     await run(
       source,
