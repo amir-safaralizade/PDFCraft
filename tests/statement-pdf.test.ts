@@ -116,6 +116,54 @@ describe.skipIf(!process.env.STATEMENT_PDF && !existsSync(source))(
       expect(first).not.toContain('Lindegracht');
       expect(rowCounts(output)).toEqual([15, 19, 15]);
     });
+    it('returns the original for explicit default header values', async () => {
+      const { bytes } = await generate({
+        period: { from: '2026-09-01', to: '2026-09-30' },
+        iban: 'NL42NRDH0521473896',
+        bic: 'NRDHNL2A',
+        statementNo: '2026 / 09',
+      });
+      expect(bytes.equals(original)).toBe(true);
+    });
+    it('updates account identifiers and dates without touching other page text', async () => {
+      const { output } = await generate({
+        period: { from: '2026-09-01', to: '2026-10-01' },
+        iban: 'NL15NRDH0521473897',
+        bic: 'NRDHNL2B',
+      });
+      const expected = pages(file);
+      expected[0] = expected[0]
+        .replace('30/09/2026', '01/10/2026')
+        .replace('NL42 NRDH 0521 4738 96', 'NL15 NRDH 0521 4738 97')
+        .replace('NRDHNL2A', 'NRDHNL2B');
+      expect(pages(output)).toEqual(expected);
+    });
+    it('changes the statement number on all three pages and retains resources', async () => {
+      const { output } = await generate({ statementNo: '2026 / 10' });
+      expect(pages(output)).toEqual(
+        pages(file).map((page) => page.replaceAll('2026 / 09', '2026 / 10')),
+      );
+      const before = objects(file),
+        after = objects(output);
+      for (const id of [7, 9, 10]) {
+        const key = 'obj:' + id + ' 0 R';
+        expect(after[key]).not.toEqual(before[key]);
+        delete before[key];
+        delete after[key];
+      }
+      expect(after).toEqual(before);
+    });
+    it.each([
+      { iban: 'NL43NRDH0521473896' },
+      { bic: 'bad' },
+      { period: { from: '2026-09-30', to: '2026-09-01' } },
+      { statementNo: 'wrong' },
+    ])('returns a validation error for %j', async (input) => {
+      const response = await post(input);
+      expect(response.status).toBe(422);
+      const body = await response.json();
+      expect(body.issues[0].message).not.toBe('Unsupported PDF field');
+    });
     it('rejects invalid overrides instead of silently returning the original', async () => {
       const response = await post({ openingBalance: 1.234 });
       expect(response.status).toBe(422);
