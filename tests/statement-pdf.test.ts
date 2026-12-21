@@ -164,6 +164,71 @@ describe.skipIf(!process.env.STATEMENT_PDF && !existsSync(source))(
       const body = await response.json();
       expect(body.issues[0].message).not.toBe('Unsupported PDF field');
     });
+    const demoRow = {
+      date: '02-09',
+      name: 'Studio A',
+      type: 'Debit card payment',
+      amount: -10.25,
+      description: 'Paper',
+      reference: 'Demo 1',
+    };
+    it('recomputes balances through the last page when only the opening changes', async () => {
+      const { output } = await generate({ openingBalance: 2600 });
+      const result = pages(output);
+      expect(rowCounts(output)).toEqual([15, 19, 15]);
+      expect(result[0]).toContain('2.600,00');
+      expect(result[0]).toContain('3.214,50 5.814,50');
+      expect(result[2]).toContain('-33,45 2.699,91');
+    });
+    it('replaces the full list and computes both signed totals and row balances', async () => {
+      const { output } = await generate({
+        openingBalance: 100,
+        transactions: [
+          demoRow,
+          {
+            ...demoRow,
+            name: 'Studio B',
+            amount: 20,
+            type: 'SEPA credit transfer',
+          },
+        ],
+      });
+      expect(rowCounts(output)).toEqual([2, 0, 0]);
+      const first = pages(output)[0];
+      for (const token of [
+        '02-09 Studio A',
+        'Debit card payment - Paper',
+        'Demo 1',
+        '-10,25 89,75',
+        '20,00 109,75',
+        'Eindsaldo',
+      ])
+        expect(first).toContain(token);
+      expect(first).not.toContain('Jumbo Supermarkt');
+    });
+    it('distinguishes an empty list from omitted rows', async () => {
+      const { output } = await generate({
+        openingBalance: 10,
+        transactions: [],
+      });
+      expect(rowCounts(output)).toEqual([0, 0, 0]);
+      expect(pages(output)[0]).toMatch(/Eindsaldo\s+10,00/);
+    });
+    it('carries edited balances across both page breaks', async () => {
+      const { output } = await generate({
+        openingBalance: 1000,
+        transactions: Array(49).fill(demoRow),
+      });
+      expect(rowCounts(output)).toEqual([15, 19, 15]);
+      expect(pages(output)[2]).toContain('-10,25 497,75');
+    });
+    it('rejects a list too large for the template', async () => {
+      const response = await post({ transactions: Array(50).fill(demoRow) });
+      expect(response.status).toBe(422);
+      expect((await response.json()).issues[0].message).not.toBe(
+        'Unsupported PDF field',
+      );
+    });
     it('rejects invalid overrides instead of silently returning the original', async () => {
       const response = await post({ openingBalance: 1.234 });
       expect(response.status).toBe(422);
