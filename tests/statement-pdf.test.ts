@@ -81,6 +81,31 @@ describe.skipIf(!process.env.STATEMENT_PDF && !existsSync(source))(
       expect(rowCounts(file)).toEqual([15, 19, 15]);
       expect(objects(file)['obj:7 0 R']).toHaveProperty('stream.data');
     });
+    it('loads the private defaults and round-trips the entire form unchanged', async () => {
+      const port = (server.address() as AddressInfo).port;
+      const r = await fetch(
+        'http://127.0.0.1:' + port + '/api/statements/defaults',
+      );
+      expect(r.status).toBe(200);
+      expect(r.headers.get('cache-control')).toContain('no-store');
+      const input = await r.json();
+      expect(input.transactions).toHaveLength(49);
+      const { bytes } = await generate(input);
+      expect(bytes.equals(original)).toBe(true);
+      const summary = await fetch(
+        'http://127.0.0.1:' + port + '/api/statements/summary',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        },
+      );
+      expect(await summary.json()).toMatchObject({
+        totalInCents: 387850,
+        totalOutCents: 377859,
+        closingBalanceCents: 259991,
+      });
+    });
     it('returns the exact source for empty input', async () => {
       const { bytes } = await generate({});
       expect(bytes.equals(original)).toBe(true);

@@ -53,3 +53,10 @@ it('offers generation, preview and download', async () => {
   for (const label of ['Generate PDF', '<iframe', 'download=', 'monthHeading'])
     expect(html).toContain(label);
 });
+
+it('provides original data controls and a derived heading', async () => {
+  const html = await (await get('/')).text();
+  expect(html).toContain('Restore original');
+  expect(html).toContain('Clear rows');
+  expect(html).toMatch(/name="monthHeading"[^>]*readonly/);
+});
