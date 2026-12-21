@@ -1,25 +1,63 @@
 # PDFidelity
 
-Express and TypeScript editor for the supplied fictional statement. A separate prototype explored PDF editing before this repository was initialized. The workshop editing service is implemented. Open http://127.0.0.1:8130/ to edit fictional data and calculate running balances. Choose Generate PDF to preview the current form, then Download PDF. Preview original returns the supplied three-page fixture. The preview renders locally with Mozilla PDF.js 4.10.38. The two minified browser modules and Apache 2.0 license in public/pdfjs come from pdfjs-dist.
+A local Express 5 and TypeScript editor for the fictional Nordhaven Bank statement. It edits the supplied template with qpdf and previews the generated file in the browser.
 
-GET /api/statements/defaults loads the 49 original transactions from the local PDF using qpdf. The header defaults are fixed for the checksum-verified fixture. The editor loads these values on startup. Expand a transaction to edit it, use Clear rows to start an empty list, or Restore original to discard draft edits after confirmation. The summary requires complete data while the PDF endpoint also accepts partial overrides. Both validate the same field constraints. Positive card payments, iDEAL payments and SEPA direct debits are rejected, as are negative SEPA credit transfers. Other payment types use the supplied sign. Zero amounts do not affect balances.
+## Quick start
 
-Run `npm ci`, then `npm run dev`. The server binds to localhost on port 8130 unless PORT is set in .env. POST a complete JSON statement to `/api/statements/summary` (256 KiB maximum). The response contains totalInCents, totalOutCents, closingBalanceCents and runningBalancesCents. Amounts in the request are signed euros. This endpoint requires explicit data even when the transaction list is empty. Validation errors return HTTP 422 with field paths.
+1. Install Node.js with npm, qpdf 12 and Poppler. Make sure `qpdf` and `pdftotext` are on your PATH. The latter is only needed for tests. The local development environment used Windows, Node.js 18.12.1 and qpdf 12.4.3.
+2. Copy the original, unmodified `source-statement.pdf` from the assignment into `templates/source-statement.pdf`. The app checks its SHA-256 digest. Git ignores this private fixture. Use fictional data only and keep the document private.
+3. Run these commands from the repository root.
 
-Run `npm run check` for type checking, linting, formatting and Vitest. Use `npm run build` and `npm start` for the compiled server.
+```sh
+npm ci
+npm run dev
+```
 
-## PDF service contract (green phase)
+Open [the editor](http://127.0.0.1:8130/). Select **Generate PDF** with the original values, then **Download PDF**. Change the holder's name and generate again to compare with **Preview original**. The preview and download use the same PDF. Mozilla PDF.js 4.10.38 runs locally, with its modules and Apache 2.0 license in `public/pdfjs`.
 
-Install qpdf 12 and Poppler (pdftotext) on PATH. If needed, set QPDF_BIN in .env.test to the absolute qpdf executable path. Run npm test. The tests include HTTP requests on a temporary local port. The service reads QPDF_BIN at call time and falls back to qpdf on PATH.
+The form loads all 49 transactions from the PDF. Header defaults are fixed for this template. Expand a row to edit it, use **Clear rows** for an empty statement or **Restore original** to discard edits after confirmation.
 
-The included workshop card is a synthetic test fixture from the earlier prototype. Its session label is isolated in object 24. Tests compare extracted text and all other objects including raw font streams, excluding the trailer. No bank statement is included.
+For custom paths, set `QPDF_BIN` and `STATEMENT_PDF` in the environment or in `.env` for the server and `.env.test` for tests. Set `PORT` to override 8130. To run the compiled server, run `npm run build` followed by `npm start`.
 
-[PDF engine experiment and decision](docs/pdf-engine-experiment.md)
+## Verification
 
-## Statement PDF setup
+```sh
+npm run check
+npm test -- tests/statement-pdf.test.ts
+```
 
-Place the supplied fictional document at templates/source-statement.pdf before running npm test. Keep it private. Git ignores the file. Alternatively set STATEMENT_PDF in the environment or .env.test for tests and .env for the server. Use the original unmodified fixture. Its checksum identifies the supported template.
+The first command runs TypeScript, ESLint, Prettier and the full Vitest suite. The second isolates the statement tests. **Without the default fixture, the private document tests skip** and requests that need it return HTTP 503. An explicitly configured missing path fails test setup.
 
-POST JSON to /api/statements/pdf. An empty object downloads the unchanged document. Optional overrides are a complete holder (prefix, firstName and lastName), a one- or two-line address, period (ISO from and to dates), Dutch IBAN, eight-character BIC and statementNo (YYYY / NN). Use printable ASCII, up to 24 characters for the combined name and 28 per address line. These are conservative limits, not measured glyph widths. The statement number also updates the margin on every page. The optional monthHeading uses the original CID mapping and widths. September and November with year digits 0, 2 and 6 are supported. The heading follows the period start. Conflicting headings and unsupported months are rejected on both endpoints. When retaining source transactions, the period must include their dates. Opening balance and signed transaction amounts are in euros. Omit transactions to retain the source rows, or provide 0–500 replacement rows. The first page fits 15 transactions and each continuation fits 19. Page count and footers follow the list. Empty grid lines remain on the final page. The reference follows the description when supplied. Rows must fit the available width. The API accepts the sample metadata keys _comment and _notes. The form uses the summary API before generating the PDF. For local setup, set QPDF_BIN in .env if qpdf is not on PATH.
+## How the PDF stays intact
 
-Run npm test -- tests/statement-pdf.test.ts for the private fixture suite. The document checks skip when the default file is absent. An explicit invalid path fails setup. The API returns 503 with SOURCE_PDF_MISSING if the file is absent. The workshop tests still require qpdf and pdftotext.
+Unchanged input returns the original bytes directly. For edits, [the PDF service](src/services/statement-pdf.ts) reads decoded page content streams (objects 7, 9 and 10) through qpdf. It replaces encoded text operands and adjusts positions and colors where needed. It uses the original glyph widths for alignment. Pagination can also change the page tree and add continuation pages that reuse existing resources.
+
+Only the required objects go into qpdf's JSON update. Font dictionaries, embedded font programs and character maps stay out of the update. Rebuilding the document would require recreating those mappings, font subsets and layout decisions. qpdf can rewrite compression, cross-reference offsets and trailer identifiers, so edited files can differ at the byte level outside the visible edits.
+
+A **font subset tag** is the six-letter uppercase prefix before the plus sign in a name such as `ABCDEF+Example`. A changed tag suggests that a producer may have generated a new subset. The tag alone cannot prove font identity. Tests compare embedded font streams and unchanged PDF objects, check validity with `qpdf --check` and inspect extracted text with `pdftotext`.
+
+[Read the qpdf and MuPDF experiment](docs/pdf-engine-experiment.md).
+
+## Scope and limitations
+
+- **Core** — Edit the holder, address, period, IBAN, BIC and statement number. The combined name is limited to 24 printable ASCII characters and each of the one or two address lines to 28.
+- **Tier 2** — Replace up to 500 transactions and recalculate totals and running balances in integer cents. Long rows are rejected instead of wrapped.
+- **Tier 3** — The first page holds 15 rows and continuation pages hold 19 each. Page numbers follow the list. Unused grid lines remain on the last page.
+- **Tier 4** — Shared validation checks dates, Dutch IBAN checksums, field formats and amount signs. Card payments, iDEAL and SEPA direct debits cannot be positive. SEPA credit transfers cannot be negative. Other types use the supplied sign.
+- **Tier 5 (partial)** — The month heading follows the period start using the original CID font mapping. Only September and November and years composed of 0, 2 and 6 are supported. Other headings are rejected. The bank name and title remain fixed.
+
+Next, I would add automated visual comparisons for edited pages and measure header text using glyph widths to replace conservative character limits.
+
+## HTTP API
+
+| Method and path                | Behavior                                                                                                                                                               |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/statements/defaults` | Load the original form values.                                                                                                                                         |
+| `POST /api/statements/summary` | Submit a complete statement with signed euro amounts. Returns totals, closing balance and running balances in cents.                                                   |
+| `POST /api/statements/pdf`     | Submit `{}` for the original PDF or supply top-level overrides. Omit `transactions` to retain the original rows, send `[]` to clear them or supply a replacement list. |
+
+POST requests accept JSON up to 256 KiB. Validation errors return HTTP 422 with field paths. Retained transactions must fall within the selected period.
+
+## Time and AI assistance
+
+Approximately **2 hours** including research, implementation and testing. An exploratory prototype preceded this repository. OpenAI Codex helped interpret the requirements, prototype and compare PDF engines, write tests, implement the TypeScript service and browser UI, debug issues and prepare this README.
