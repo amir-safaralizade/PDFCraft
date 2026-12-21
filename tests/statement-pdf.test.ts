@@ -236,13 +236,26 @@ describe.skipIf(!process.env.STATEMENT_PDF && !existsSync(source))(
       );
     });
     it('updates the CID heading without changing font objects', async () => {
-      const { output } = await generate({ monthHeading: 'November 2026' });
-      expect(pages(output)[0]).toContain('November 2026');
+      const { output } = await generate({
+        period: { from: '2022-09-01', to: '2022-09-30' },
+        monthHeading: 'September 2022',
+      });
+      expect(pages(output)[0]).toContain('September 2022');
       const a = objects(file),
         b = objects(output);
       delete a['obj:7 0 R'];
       delete b['obj:7 0 R'];
       expect(b).toEqual(a);
+    });
+    it('derives November from the period and refuses stale source rows', async () => {
+      const period = { from: '2026-11-01', to: '2026-11-30' };
+      expect((await post({ period })).status).toBe(422);
+      const { output } = await generate({ period, transactions: [] });
+      expect(pages(output)[0]).toContain('November 2026');
+    });
+    it('supports a one-line address without retaining the second source line', async () => {
+      const { output } = await generate({ address: ['Studio A'] });
+      expect(pages(output)[0]).not.toContain('1016 PX');
     });
     it('reports an unsupported heading', async () => {
       const r = await post({ monthHeading: 'January 2026' });

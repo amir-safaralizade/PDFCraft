@@ -22,14 +22,14 @@ function post(data: unknown, type = 'application/json') {
 const sample = {
   holder: { prefix: 'Ms', firstName: 'Alex', lastName: 'Example' },
   address: ['Studio A'],
-  period: { from: '2024-02-01', to: '2024-02-29' },
+  period: { from: '2026-09-01', to: '2026-09-30' },
   iban: 'NL42NRDH0521473896',
   bic: 'NRDHNL2A',
-  statementNo: '2024 / 02',
+  statementNo: '2026 / 09',
   openingBalance: 100.01,
   transactions: [
     {
-      date: '29-02',
+      date: '29-09',
       name: 'Studio A',
       type: 'Debit card payment',
       amount: -12.5,
@@ -86,4 +86,27 @@ it('rejects non-JSON inputs', async () => {
 });
 it('rejects oversized payloads', async () => {
   expect((await post({ text: 'a'.repeat(300000) })).status).toBe(413);
+});
+
+it.each([
+  { address: ['A', 'B', 'C'] },
+  { bic: 'NRDHNL2AXXX' },
+  { statementNo: 'bad' },
+  { monthHeading: 'November 2026' },
+  { period: { from: '2026-01-01', to: '2026-01-31' }, transactions: [] },
+  { transactions: [{ ...sample.transactions[0], amount: 200 }] },
+  { transactions: [{ ...sample.transactions[0], name: 'W'.repeat(90) }] },
+  { transactions: Array(501).fill(sample.transactions[0]) },
+])('returns identical validation issues on both endpoints', async (patch) => {
+  const body = { ...sample, ...patch };
+  const summary = await post(body);
+  const port = (server.address() as AddressInfo).port;
+  const pdf = await fetch('http://127.0.0.1:' + port + '/api/statements/pdf', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  expect(summary.status).toBe(422);
+  expect(pdf.status).toBe(422);
+  expect(await pdf.json()).toEqual(await summary.json());
 });
