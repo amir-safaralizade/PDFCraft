@@ -193,7 +193,7 @@ describe.skipIf(!process.env.STATEMENT_PDF && !existsSync(source))(
           },
         ],
       });
-      expect(rowCounts(output)).toEqual([2, 0, 0]);
+      expect(rowCounts(output)).toEqual([2]);
       const first = pages(output)[0];
       for (const token of [
         '02-09 Studio A',
@@ -211,7 +211,7 @@ describe.skipIf(!process.env.STATEMENT_PDF && !existsSync(source))(
         openingBalance: 10,
         transactions: [],
       });
-      expect(rowCounts(output)).toEqual([0, 0, 0]);
+      expect(rowCounts(output)).toEqual([0]);
       expect(pages(output)[0]).toMatch(/Eindsaldo\s+10,00/);
     });
     it('carries edited balances across both page breaks', async () => {
@@ -222,8 +222,35 @@ describe.skipIf(!process.env.STATEMENT_PDF && !existsSync(source))(
       expect(rowCounts(output)).toEqual([15, 19, 15]);
       expect(pages(output)[2]).toContain('-10,25 497,75');
     });
+    it.each([
+      [16, [15, 1]],
+      [50, [15, 19, 16]],
+      [54, [15, 19, 19, 1]],
+    ] as const)('paginates %i rows', async (count, expected) => {
+      const { output } = await generate({
+        transactions: Array(count).fill(demoRow),
+      });
+      expect(rowCounts(output)).toEqual(expected);
+      pages(output).forEach((page, i) =>
+        expect(page).toContain('Pagina ' + (i + 1) + ' van ' + expected.length),
+      );
+    });
+    it('updates the CID heading without changing font objects', async () => {
+      const { output } = await generate({ monthHeading: 'November 2026' });
+      expect(pages(output)[0]).toContain('November 2026');
+      const a = objects(file),
+        b = objects(output);
+      delete a['obj:7 0 R'];
+      delete b['obj:7 0 R'];
+      expect(b).toEqual(a);
+    });
+    it('reports an unsupported heading', async () => {
+      const r = await post({ monthHeading: 'January 2026' });
+      expect(r.status).toBe(422);
+      expect((await r.json()).issues[0].message).toContain('font');
+    });
     it('rejects a list too large for the template', async () => {
-      const response = await post({ transactions: Array(50).fill(demoRow) });
+      const response = await post({ transactions: Array(501).fill(demoRow) });
       expect(response.status).toBe(422);
       expect((await response.json()).issues[0].message).not.toBe(
         'Unsupported PDF field',

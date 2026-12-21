@@ -47,3 +47,9 @@ it.each(['/editor.js', '/editor.css'])('serves %s', async (path) => {
 it('keeps test fixtures private', async () => {
   expect((await get('/tests/fixtures/workshop.pdf')).status).toBe(404);
 });
+
+it('offers generation, preview and download', async () => {
+  const html = await (await get('/')).text();
+  for (const label of ['Generate PDF', '<iframe', 'download=', 'monthHeading'])
+    expect(html).toContain(label);
+});
