@@ -13,3 +13,9 @@ Install qpdf 12 and Poppler (pdftotext) on PATH. If needed, set QPDF_BIN in .env
 The included workshop card is a synthetic test fixture from the earlier prototype. Its session label is isolated in object 24. Tests compare extracted text and all other objects including raw font streams, excluding the trailer. No bank statement is included.
 
 [PDF engine experiment and decision](docs/pdf-engine-experiment.md)
+
+## Statement acceptance tests
+
+Set STATEMENT_PDF in the ignored .env.test file to the absolute path of the supplied fictional PDF outside the repository. Run npm test -- tests/statement-pdf.test.ts. Without this setting the suite is skipped. A configured but unreadable file fails setup.
+
+The proposed POST /api/statements/pdf contract accepts an empty object for the original document or field overrides that leave omitted data intact. The three example JSON transactions are not the source defaults. This first test set covers the original, holder, address, resource preservation and an invalid amount. The endpoint is pending, so four HTTP tests currently fail with 404. Transaction edits and visual placement remain to be tested.
