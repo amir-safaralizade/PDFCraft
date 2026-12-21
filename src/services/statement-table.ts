@@ -32,7 +32,12 @@ function slots(page: string) {
 export function editTable(pages: string[], input: Input, fonts: Font[]) {
   const groups = pages.map(slots);
   const rows = groups.flat();
-  if (rows.length !== 49) throw Error('Unexpected transaction layout');
+  if (
+    input.transactions
+      ? rows.length < input.transactions.length
+      : rows.length !== 49
+  )
+    throw Error('Unexpected transaction layout');
   const amounts =
     input.transactions ??
     rows.map((row) => ({
