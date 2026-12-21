@@ -1,6 +1,6 @@
 # PDFidelity
 
-Express and TypeScript scaffold. A separate prototype explored PDF editing before this repository was initialized. The workshop editing service is implemented. PDF generation over HTTP and the form are pending.
+Express and TypeScript scaffold. A separate prototype explored PDF editing before this repository was initialized. The workshop editing service is implemented. Open http://127.0.0.1:8130/ to edit fictional data and calculate running balances. The form does not generate PDFs yet.
 
 Run `npm ci`, then `npm run dev`. The server binds to localhost on port 8130 unless PORT is set in .env. POST a complete JSON statement to `/api/statements/summary` (256 KiB maximum). The response contains totalInCents, totalOutCents, closingBalanceCents and runningBalancesCents. Amounts in the request are signed euros. This endpoint requires explicit data even when the transaction list is empty. Validation errors return HTTP 422 with field paths.
 

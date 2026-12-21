@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Statement editor · PDFidelity</title>
+    <link rel="stylesheet" href="/editor.css" />
+    <script defer src="/editor.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <b
+          ><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+            <rect width="34" height="34" rx="9" fill="#125c50" />
+            <path
+              d="M9 8h18l-5 5H9zm0 7h13l-5 5H9zm0 7h8l-8 6z"
+              fill="#c6f5ce"
+            /></svg
+          >PDFidelity</b
+        >
+        <div class="links">
+          <a href="#account">Account</a><a href="#transactions">Transactions</a
+          ><a href="#summary">Summary</a>
+        </div>
+        <span class="demo">Demo workspace</span>
+      </nav>
+    </header>
+    <main>
+      <h1>Statement editor</h1>
+      <p>
+        Edit the sample account and review its balances. Use fictional data
+        only.
+      </p>
+      <form action="/api/statements/summary" method="post" autocomplete="off">
+        <div>
+          <section id="account">
+            <h2>
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"
+                /></svg
+              >Account holder
+            </h2>
+            <div class="grid">
+              <label
+                >Prefix<input name="holder.prefix" value="Ms" required
+              /></label>
+              <label
+                >First name<input name="holder.firstName" value="Alex" required
+              /></label>
+              <label
+                >Last name<input
+                  name="holder.lastName"
+                  value="Example"
+                  required
+              /></label>
+              <label class="wide"
+                >Address <span>One line per entry</span
+                ><textarea name="address" rows="2" required>
+Example Street 1
+Test City</textarea>
+              </label>
+            </div>
+            <h2>
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4" /></svg
+              >Statement details
+            </h2>
+            <div class="grid">
+              <label
+                >From<input
+                  type="date"
+                  name="period.from"
+                  value="2026-09-01"
+                  required
+              /></label>
+              <label
+                >To<input
+                  type="date"
+                  name="period.to"
+                  value="2026-09-30"
+                  required
+              /></label>
+              <label
+                >Statement no.<input
+                  name="statementNo"
+                  value="2026 / 09"
+                  required
+              /></label>
+              <label class="double"
+                >IBAN<input name="iban" value="NL42 NRDH 0521 4738 96" required
+              /></label>
+              <label>BIC<input name="bic" value="NRDHNL2A" required /></label>
+            </div>
+          </section>
+          <section id="transactions">
+            <div class="line">
+              <h2>
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 7h17l-4-4M21 17H4l4 4" /></svg
+                >Transactions <span id="count"></span>
+              </h2>
+              <button id="add" type="button">+ Add row</button>
+            </div>
+            <p>
+              Use positive amounts for deposits and negative amounts for
+              withdrawals.
+            </p>
+            <div id="rows"></div>
+          </section>
+        </div>
+        <aside id="summary">
+          <h2>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 6h16v15H4zM4 6V4l13-2v4M20 11h-6v5h6" /></svg
+            >Balance summary
+          </h2>
+          <label
+            >Opening balance (€)<input
+              name="openingBalance"
+              type="number"
+              step="0.01"
+              value="2500"
+              required
+          /></label>
+          <dl aria-live="polite">
+            <div class="line">
+              <dt><i class="in">↙</i> Total in</dt>
+              <dd id="income">—</dd>
+            </div>
+            <div class="line">
+              <dt><i class="out">↗</i> Total out</dt>
+              <dd id="expense">—</dd>
+            </div>
+            <div class="total">
+              <dt>Closing balance</dt>
+              <svg
+                class="waves"
+                viewBox="0 0 300 120"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path d="M20 160 Q155 40 215 82 T330 -60" />
+                <path d="M20 158 Q155 46 215 85 T330 -53" />
+                <path d="M20 156 Q155 52 215 88 T330 -46" />
+                <path d="M20 154 Q155 58 215 91 T330 -39" />
+                <path d="M20 152 Q155 64 215 94 T330 -32" />
+                <path d="M20 150 Q155 70 215 97 T330 -25" />
+                <path d="M20 148 Q155 76 215 100 T330 -18" />
+                <path d="M20 146 Q155 82 215 103 T330 -11" />
+                <path d="M20 144 Q155 88 215 106 T330 -4" />
+                <path d="M20 142 Q155 94 215 109 T330 3" />
+                <path d="M20 140 Q155 100 215 112 T330 10" />
+                <path d="M20 138 Q155 106 215 115 T330 17" />
+                <path d="M20 136 Q155 112 215 118 T330 24" />
+                <path d="M20 134 Q155 118 215 121 T330 31" />
+                <path d="M20 132 Q155 124 215 124 T330 38" />
+                <path d="M20 130 Q155 130 215 127 T330 45" />
+                <path d="M20 128 Q155 136 215 130 T330 52" />
+                <path d="M20 126 Q155 142 215 133 T330 59" />
+                <path d="M20 124 Q155 148 215 136 T330 66" />
+                <path d="M20 122 Q155 154 215 139 T330 73" />
+                <path d="M20 120 Q155 160 215 142 T330 80" />
+                <path d="M20 118 Q155 166 215 145 T330 87" />
+                <path d="M20 116 Q155 172 215 148 T330 94" />
+              </svg>
+              <dd id="closing">—</dd>
+            </div>
+          </dl>
+          <button class="primary">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" /></svg
+            >Calculate balances
+          </button>
+          <p id="status" role="status"></p>
+        </aside>
+      </form>
+    </main>
+    <template id="row">
+      <article>
+        <div class="line">
+          <strong></strong><output></output
+          ><button type="button">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" /></svg
+            >Remove
+          </button>
+        </div>
+        <div class="grid">
+          <label
+            >Date (DD-MM)<input name="date" placeholder="01-09" required
+          /></label>
+          <label>Name<input name="name" required /></label>
+          <label
+            >Amount (€)<input type="number" name="amount" step="0.01" required
+          /></label>
+          <label>Type<input name="type" list="types" required /></label>
+          <label>Description<input name="description" /></label>
+          <label>Reference<input name="reference" /></label>
+        </div>
+      </article>
+    </template>
+    <datalist id="types">
+      <option>SEPA credit transfer</option>
+      <option>Debit card payment</option>
+      <option>SEPA direct debit</option>
+      <option>iDEAL payment</option>
+    </datalist>
+  </body>
+</html>
