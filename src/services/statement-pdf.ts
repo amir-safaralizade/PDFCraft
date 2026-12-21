@@ -1,11 +1,6 @@
-import {
-  headingSchema,
-  changeHeading,
-  pageCount,
-  footer,
-} from './statement-layout';
+import { changeHeading, pageCount, footer } from './statement-layout';
 import { editTable } from './statement-table';
-import { statementSchema, withinPeriod } from '../validators/statement';
+import { overrides, headingFor } from '../validators/statement-request';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -16,68 +11,6 @@ import { z } from 'zod';
 const execute = promisify(execFile);
 const fixtureHash =
   '5ba4f6b6cfcfeaea3cc009c28b4f26fe88a446cd3f10afb8c08e118b1385d2df';
-const line = z
-  .string()
-  .trim()
-  .min(1)
-  .regex(/^[ -~]+$/, 'Use printable ASCII characters');
-export const overrides = z
-  .strictObject({
-    monthHeading: headingSchema.optional(),
-    _comment: z.string().optional(),
-    _notes: z.unknown().optional(),
-    openingBalance: statementSchema.shape.openingBalance.optional(),
-    transactions: statementSchema.shape.transactions.max(500).optional(),
-    period: statementSchema.shape.period
-      .refine((p) => p.from <= p.to, {
-        message: 'Invalid period',
-        path: ['to'],
-      })
-      .optional(),
-    iban: statementSchema.shape.iban
-      .refine(
-        (v) => /^NL[0-9]{2}[A-Z]{4}[0-9]{10}$/.test(v),
-        'Expected a Dutch IBAN',
-      )
-      .optional(),
-    bic: statementSchema.shape.bic.length(8).optional(),
-    statementNo: z
-      .string()
-      .regex(/^[0-9]{4} \/ [0-9]{2}$/, 'Use YYYY / NN')
-      .optional(),
-    holder: z
-      .strictObject({ prefix: line, firstName: line, lastName: line })
-      .refine(
-        (h) => [h.prefix, h.firstName, h.lastName].join(' ').length <= 24,
-        'Name exceeds template width',
-      )
-      .optional(),
-    address: z.array(line.max(28)).length(2).optional(),
-  })
-  .superRefine(({ transactions, period }, ctx) => {
-    transactions?.forEach((row, index) => {
-      if (
-        !withinPeriod(
-          row.date,
-          period?.from ?? '2026-09-01',
-          period?.to ?? '2026-09-30',
-        )
-      )
-        ctx.addIssue({
-          code: 'custom',
-          path: ['transactions', index, 'date'],
-          message: 'Date outside statement period',
-        });
-      for (const key of ['name', 'type', 'description', 'reference'] as const) {
-        if (/[^ -~]/.test(row[key] ?? ''))
-          ctx.addIssue({
-            code: 'custom',
-            path: ['transactions', index, key],
-            message: 'Use printable ASCII characters',
-          });
-      }
-    });
-  });
 export function statementPath() {
   return resolve(process.env.STATEMENT_PDF || 'templates/source-statement.pdf');
 }
@@ -95,7 +28,7 @@ export async function generateStatement(input: z.infer<typeof overrides>) {
   }
   if (input.address) {
     replacements.set('Lindegracht 142-C', input.address[0]);
-    replacements.set('1016 PX  Amsterdam', input.address[1]);
+    replacements.set('1016 PX  Amsterdam', input.address[1] ?? '');
   }
   const formatDate = (date: string) => date.split('-').reverse().join('/');
   if (input.period)
@@ -116,10 +49,10 @@ export async function generateStatement(input: z.infer<typeof overrides>) {
     input.transactions !== undefined ||
     (input.openingBalance !== undefined && input.openingBalance !== 2500);
   const ids = numberChanged || financial ? [7, 9, 10] : [7];
-  const heading =
-    input.monthHeading && input.monthHeading !== 'September 2026'
-      ? input.monthHeading
-      : undefined;
+  const title =
+    input.monthHeading ??
+    (input.period ? headingFor(input.period.from) : undefined);
+  const heading = title === 'September 2026' ? undefined : title;
   const count = input.transactions ? pageCount(input.transactions.length) : 3;
   const resize = count !== 3;
   if (!heading && !financial && [...replacements].every(([a, b]) => a === b))
