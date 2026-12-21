@@ -422,3 +422,57 @@ small {
     grid-template-columns: 1fr;
   }
 }
+aside button {
+  width: 100%;
+  margin-top: 8px;
+}
+#generate {
+  background: #125c50;
+  color: white;
+  border: 0;
+}
+#generate:hover {
+  background: #083e36;
+}
+aside .primary {
+  background: white;
+  color: var(--green);
+  border: 1px solid var(--line);
+}
+aside .primary:hover {
+  background: #edf5ee;
+}
+#original {
+  border: 0;
+  font-size: 13px;
+}
+dialog {
+  border: none;
+  border-radius: 14px;
+  width: min(950px, 95vw);
+  padding: 16px;
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: #0d252bc9;
+}
+dialog .line {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+dialog a {
+  margin-left: auto;
+  color: var(--green);
+  text-decoration: underline;
+}
+iframe {
+  width: 100%;
+  height: 72vh;
+  border: none;
+  display: block;
+}
+@media (max-height: 820px) {
+  aside {
+    position: static;
+  }
+}

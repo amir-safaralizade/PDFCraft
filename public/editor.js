@@ -8,12 +8,62 @@ const currency = new Intl.NumberFormat('en-IE', {
 });
 const euros = (cents) => currency.format(cents / 100);
 let pending;
+const preview = document.querySelector('dialog');
+let previewUrl;
+function busy(state) {
+  for (const button of form.querySelectorAll('aside button'))
+    button.disabled = state;
+}
+byId('close').onclick = () => preview.close();
+preview.onclose = () => {
+  preview.querySelector('iframe').removeAttribute('src');
+  byId('download').removeAttribute('href');
+  URL.revokeObjectURL(previewUrl);
+};
+async function generatePdf(body, controller) {
+  const response = await fetch(byId('generate').dataset.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: controller.signal,
+  });
+  if (!response.ok) {
+    const data = await response.json();
+    if (data.issues) {
+      showErrors(data.issues);
+      return;
+    }
+    throw Error(data.error || 'Unable to create the PDF.');
+  }
+  const blob = await response.blob();
+  if (controller.signal.aborted) return;
+  previewUrl = URL.createObjectURL(blob);
+  byId('download').href = previewUrl;
+  preview.querySelector('iframe').src =
+    '/preview.html#' + encodeURIComponent(previewUrl);
+  preview.showModal();
+  statusBox.textContent = 'PDF ready';
+}
+byId('original').onclick = async () => {
+  pending?.abort();
+  const controller = new AbortController();
+  pending = controller;
+  busy(true);
+  statusBox.textContent = 'Loading original…';
+  try {
+    await generatePdf({}, controller);
+  } catch (error) {
+    if (!controller.signal.aborted) statusBox.textContent = error.message;
+  } finally {
+    if (pending === controller) busy(false);
+  }
+};
 
 function resetResults() {
   pending?.abort();
   byId('count').textContent = String(rows.childElementCount);
   statusBox.className = '';
-  form.querySelector('.primary').disabled = false;
+  busy(false);
   form.querySelectorAll('small').forEach((el) => el.remove());
   form.querySelectorAll('[aria-invalid]').forEach((el) => {
     el.removeAttribute('aria-invalid');
@@ -110,13 +160,14 @@ form.onsubmit = async (event) => {
   resetResults();
   const controller = new AbortController();
   pending = controller;
-  form.querySelector('.primary').disabled = true;
+  busy(true);
   statusBox.textContent = 'Calculating…';
   try {
+    const body = readStatement();
     const response = await fetch(form.action, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(readStatement()),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
     const data = await response.json();
@@ -137,10 +188,21 @@ form.onsubmit = async (event) => {
     );
     statusBox.className = 'success';
     statusBox.textContent = 'Balances updated';
+    if (event.submitter === byId('generate')) {
+      statusBox.className = '';
+      statusBox.textContent = 'Generating PDF…';
+      await generatePdf(
+        {
+          ...body,
+          monthHeading: form.elements.namedItem('monthHeading').value,
+        },
+        controller,
+      );
+    }
   } catch (error) {
     if (!controller.signal.aborted) statusBox.textContent = error.message;
   } finally {
-    if (pending === controller) form.querySelector('.primary').disabled = false;
+    if (pending === controller) busy(false);
   }
 };
 addRow({

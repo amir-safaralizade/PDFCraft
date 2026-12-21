@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Statement preview</title>
+  <style>
+    body {
+      margin: 0;
+      background: #e6ebe9;
+      font: 14px system-ui;
+      color: #14352c;
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      position: sticky;
+      top: 0;
+      padding: 6px;
+      background: #edf4f1;
+    }
+    button {
+      padding: 10px 16px;
+      min-height: 44px;
+      background: white;
+      border: 1px solid #bdd2ca;
+      border-radius: 6px;
+      color: inherit;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    canvas {
+      display: block;
+      width: min(100%, 800px);
+      margin: 8px auto;
+      background: white;
+    }
+  </style>
+  <nav>
+    <button disabled id="prev">Previous</button
+    ><span role="status">Loading…</span><button disabled id="next">Next</button>
+  </nav>
+  <canvas aria-label="PDF page"></canvas>
+  <script type="module">
+    const status = document.querySelector('span'),
+      canvas = document.querySelector('canvas'),
+      prev = document.getElementById('prev'),
+      next = document.getElementById('next');
+    try {
+      const url = decodeURIComponent(location.hash.slice(1));
+      if (!url.startsWith('blob:' + location.origin + '/'))
+        throw Error('Invalid document');
+      const pdf = await import('./pdfjs/pdf.min.mjs');
+      pdf.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
+      const doc = await pdf.getDocument({
+        data: await (await fetch(url)).arrayBuffer(),
+        isEvalSupported: false,
+      }).promise;
+      let index = 1;
+      async function render(n) {
+        prev.disabled = next.disabled = true;
+        try {
+          const page = await doc.getPage(n);
+          const viewport = page.getViewport({ scale: 2.5 });
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          await page.render({
+            canvasContext: canvas.getContext('2d'),
+            viewport,
+          }).promise;
+          index = n;
+          status.textContent = n + ' / ' + doc.numPages;
+        } catch {
+          status.textContent = 'Unable to display this page.';
+        }
+        prev.disabled = index === 1;
+        next.disabled = index === doc.numPages;
+      }
+      prev.onclick = () => render(index - 1);
+      next.onclick = () => render(index + 1);
+      await render(1);
+    } catch {
+      status.textContent = 'Preview unavailable. Download the PDF to view it.';
+    }
+  </script>
+</html>

@@ -112,6 +112,13 @@ Test City</textarea>
                 >IBAN<input name="iban" value="NL42 NRDH 0521 4738 96" required
               /></label>
               <label>BIC<input name="bic" value="NRDHNL2A" required /></label>
+              <label class="wide"
+                >PDF month heading
+                <span
+                  >Embedded font supports September or November and year digits
+                  0, 2, 6.</span
+                ><input name="monthHeading" value="September 2026" required
+              /></label>
             </div>
           </section>
           <section id="transactions">
@@ -223,10 +230,22 @@ Test City</textarea>
               <path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" /></svg
             >Calculate balances
           </button>
+          <button type="submit" id="generate" data-url="/api/statements/pdf">
+            Generate PDF
+          </button>
+          <button type="button" id="original">Preview original</button>
           <p id="status" role="status"></p>
         </aside>
       </form>
     </main>
+    <dialog aria-labelledby="preview-title">
+      <div class="line">
+        <h2 id="preview-title">PDF preview</h2>
+        <a id="download" download="statement.pdf">Download PDF</a
+        ><button type="button" id="close">Close</button>
+      </div>
+      <iframe title="Statement PDF"></iframe>
+    </dialog>
     <template id="row">
       <article>
         <div class="line">
