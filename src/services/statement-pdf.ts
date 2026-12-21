@@ -1,3 +1,4 @@
+import { statementSchema } from '../validators/statement';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -15,6 +16,20 @@ const line = z
   .min(1)
   .regex(/^[ -~]+$/, 'Use printable ASCII characters');
 export const overrides = z.strictObject({
+  period: statementSchema.shape.period
+    .refine((p) => p.from <= p.to, { message: 'Invalid period', path: ['to'] })
+    .optional(),
+  iban: statementSchema.shape.iban
+    .refine(
+      (v) => /^NL[0-9]{2}[A-Z]{4}[0-9]{10}$/.test(v),
+      'Expected a Dutch IBAN',
+    )
+    .optional(),
+  bic: statementSchema.shape.bic.length(8).optional(),
+  statementNo: z
+    .string()
+    .regex(/^[0-9]{4} \/ [0-9]{2}$/, 'Use YYYY / NN')
+    .optional(),
   holder: z
     .strictObject({ prefix: line, firstName: line, lastName: line })
     .refine(
@@ -44,6 +59,22 @@ export async function generateStatement(input: z.infer<typeof overrides>) {
     replacements.set('Lindegracht 142-C', input.address[0]);
     replacements.set('1016 PX  Amsterdam', input.address[1]);
   }
+  const formatDate = (date: string) => date.split('-').reverse().join('/');
+  if (input.period)
+    replacements.set(
+      '01/09/2026 - 30/09/2026',
+      formatDate(input.period.from) + ' - ' + formatDate(input.period.to),
+    );
+  if (input.iban)
+    replacements.set(
+      'NL42 NRDH 0521 4738 96',
+      input.iban.match(/.{1,4}/g)!.join(' '),
+    );
+  if (input.bic) replacements.set('NRDHNL2A', input.bic);
+  const numberChanged = input.statementNo && input.statementNo !== '2026 / 09';
+  const margin = 'NORDHAVEN BANK - REKENINGAFSCHRIFT ';
+  if (numberChanged) replacements.set('2026 / 09', input.statementNo!);
+  const ids = numberChanged ? [7, 9, 10] : [7];
   if ([...replacements].every(([a, b]) => a === b)) return bytes;
 
   const dir = await mkdtemp(join(tmpdir(), 'pdfidelity-'));
@@ -59,25 +90,29 @@ export async function generateStatement(input: z.infer<typeof overrides>) {
     await writeFile(source, bytes);
     const { stdout } = await run(
       '--json-output',
-      '--json-object=7',
+      ...ids.map((id) => '--json-object=' + id),
       '--decode-level=generalized',
       source,
     );
     const data = JSON.parse(stdout);
-    const stream = data.qpdf[1]['obj:7 0 R'].stream;
-    const commands = Buffer.from(stream.data, 'base64').toString('latin1');
-    // Replace once over the original commands so new field values cannot trigger another edit.
-    const edited = commands.replace(
-      /\((Dhr J van Dalen|Lindegracht 142-C|1016 PX {2}Amsterdam)\) Tj/g,
-      (match, key) => {
-        const value = replacements.get(key);
+
+    for (const id of ids) {
+      const fields =
+        id === 7 ? new Map(replacements) : new Map<string, string>();
+      if (numberChanged)
+        fields.set(margin + '2026 / 09', margin + input.statementNo);
+      const stream = data.qpdf[1]['obj:' + id + ' 0 R'].stream;
+      const commands = Buffer.from(stream.data, 'base64').toString('latin1');
+      // Match only the known literal text operands in the verified fixture.
+      const edited = commands.replace(/\(([^()\r\n]*)\) Tj/g, (match, key) => {
+        const value = fields.get(key);
         if (value === undefined) return match;
-        replacements.delete(key);
+        fields.delete(key);
         return '(' + value.replace(/[()\\]/g, '\\$&') + ') Tj';
-      },
-    );
-    if (replacements.size) throw new Error('Missing fixture fields');
-    stream.data = Buffer.from(edited, 'latin1').toString('base64');
+      });
+      if (fields.size) throw new Error('Missing fixture fields');
+      stream.data = Buffer.from(edited, 'latin1').toString('base64');
+    }
     await writeFile(patch, JSON.stringify(data));
     await run(
       source,
