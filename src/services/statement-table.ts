@@ -137,3 +137,17 @@ export function editTable(pages: string[], input: Input, fonts: Font[]) {
     );
   });
 }
+export function sourceTransactions(pages: string[]): Rows {
+  const rows = pages.flatMap(slots);
+  if (rows.length !== 49) throw Error('Unexpected transaction layout');
+  return rows.map(([date, name, detail, amount]) => {
+    const [type, ...description] = detail[5].split(' - ');
+    return {
+      date: date[5],
+      name: name[5],
+      type,
+      description: description.join(' - '),
+      amount: Number(amount[5].replaceAll('.', '').replace(',', '.')),
+    };
+  });
+}

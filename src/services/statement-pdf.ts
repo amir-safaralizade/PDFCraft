@@ -1,6 +1,10 @@
 import { changeHeading, pageCount, footer } from './statement-layout';
-import { editTable } from './statement-table';
-import { overrides, headingFor } from '../validators/statement-request';
+import { editTable, sourceTransactions } from './statement-table';
+import {
+  overrides,
+  headingFor,
+  summaryRequest,
+} from '../validators/statement-request';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -14,10 +18,53 @@ const fixtureHash =
 export function statementPath() {
   return resolve(process.env.STATEMENT_PDF || 'templates/source-statement.pdf');
 }
-export async function generateStatement(input: z.infer<typeof overrides>) {
+async function verifiedSource() {
   const bytes = await readFile(statementPath());
   if (createHash('sha256').update(bytes).digest('hex') !== fixtureHash)
     throw new Error('Unexpected fictional statement fixture');
+  return bytes;
+}
+
+export async function statementDefaults() {
+  const bytes = await verifiedSource();
+  const dir = await mkdtemp(join(tmpdir(), 'statement-defaults-'));
+  try {
+    const source = join(dir, 'input.pdf');
+    await writeFile(source, bytes);
+    const ids = [7, 9, 10];
+    const { stdout } = await execute(
+      process.env.QPDF_BIN || 'qpdf',
+      [
+        '--json-output',
+        ...ids.map((id) => '--json-object=' + id),
+        '--decode-level=generalized',
+        source,
+      ],
+      { windowsHide: true, timeout: 20000 },
+    );
+    const objects = JSON.parse(stdout).qpdf[1];
+    const pages = ids.map((id) =>
+      Buffer.from(objects['obj:' + id + ' 0 R'].stream.data, 'base64').toString(
+        'latin1',
+      ),
+    );
+    // Header constants belong only to the checksum-verified fictional fixture.
+    return summaryRequest.parse({
+      holder: { prefix: 'Dhr', firstName: 'J', lastName: 'van Dalen' },
+      address: ['Lindegracht 142-C', '1016 PX  Amsterdam'],
+      period: { from: '2026-09-01', to: '2026-09-30' },
+      iban: 'NL42NRDH0521473896',
+      bic: 'NRDHNL2A',
+      statementNo: '2026 / 09',
+      openingBalance: 2500,
+      transactions: sourceTransactions(pages),
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+export async function generateStatement(input: z.infer<typeof overrides>) {
+  const bytes = await verifiedSource();
   const replacements = new Map<string, string>();
   if (input.holder) {
     const { prefix, firstName, lastName } = input.holder;
