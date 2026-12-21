@@ -76,3 +76,20 @@ it('rejects unknown-only requests instead of returning the default', () => {
     expect.objectContaining({ name: 'ZodError' }),
   );
 });
+it.each([
+  ['Debit card payment', 200],
+  ['SEPA direct debit', 1],
+  ['iDEAL payment', 10],
+  ['SEPA credit transfer', -100],
+  ['  debit CARD payment  ', 1],
+] as const)('rejects conflicting signs for %s', (type, amount) => {
+  expect(() =>
+    parseStatement({ ...sample, transactions: [{ ...row, type, amount }] }),
+  ).toThrow(
+    expect.objectContaining({
+      issues: expect.arrayContaining([
+        expect.objectContaining({ path: ['transactions', 0, 'amount'] }),
+      ]),
+    }),
+  );
+});
