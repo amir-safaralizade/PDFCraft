@@ -1,3 +1,4 @@
+import { downloadStatement } from '../controllers/statement-pdf';
 import { Router, json } from 'express';
 import { summarizeStatement } from '../controllers/statement';
 
@@ -7,3 +8,5 @@ routes.post(
   json({ limit: '256kb' }),
   summarizeStatement,
 );
+
+routes.post('/api/statements/pdf', json({ limit: '256kb' }), downloadStatement);

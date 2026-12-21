@@ -14,8 +14,10 @@ The included workshop card is a synthetic test fixture from the earlier prototyp
 
 [PDF engine experiment and decision](docs/pdf-engine-experiment.md)
 
-## Statement acceptance tests
+## Statement PDF setup
 
-Set STATEMENT_PDF in the ignored .env.test file to the absolute path of the supplied fictional PDF outside the repository. Run npm test -- tests/statement-pdf.test.ts. Without this setting the suite is skipped. A configured but unreadable file fails setup.
+Place the supplied fictional document at templates/source-statement.pdf before running npm test. Keep it private. Git ignores the file. Alternatively set STATEMENT_PDF in the environment or .env.test for tests and .env for the server. Use the original unmodified fixture. Its checksum identifies the supported template.
 
-The proposed POST /api/statements/pdf contract accepts an empty object for the original document or field overrides that leave omitted data intact. The three example JSON transactions are not the source defaults. This first test set covers the original, holder, address, resource preservation and an invalid amount. The endpoint is pending, so four HTTP tests currently fail with 404. Transaction edits and visual placement remain to be tested.
+POST JSON to /api/statements/pdf. An empty object downloads the unchanged document. Optional overrides are a complete holder (prefix, firstName and lastName) and a two-line address. Use printable ASCII, up to 24 characters for the combined name and 28 per address line. These are conservative limits, not measured glyph widths. Other fields return 422. The form still uses the separate summary API. Transaction edits, full input support and visual placement tests remain pending.
+
+Run npm test -- tests/statement-pdf.test.ts for the private fixture suite. The five checks skip when the default file is absent. An explicit invalid path fails setup. The API returns 503 with SOURCE_PDF_MISSING if the file is absent. The workshop tests still require qpdf and pdftotext.
